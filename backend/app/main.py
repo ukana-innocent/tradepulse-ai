@@ -1,0 +1,107 @@
+from fastapi import FastAPI, Depends, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy.orm import Session
+from pydantic import BaseModel
+from app.core.database import Base, engine, get_db
+from app.models.trade import TradingAccount, Trade
+from app.services.analytics import calculate_account_metrics
+from app.services.ai_coach import generate_ai_trade_audit
+
+Base.metadata.create_all(bind=engine)
+
+app = FastAPI(
+    title="TradePulse AI API",
+    description="Algorithmic Trading Journal, Risk Analytics & AI Strategy Audit REST API",
+    version="1.1.0"
+)
+
+# Allow React frontend (localhost:5173) to communicate with FastAPI
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+class AccountCreate(BaseModel):
+    name: str
+    broker: str
+    initial_balance: float = 10000.0
+
+
+class TradeCreate(BaseModel):
+    account_id: int
+    symbol: str
+    direction: str
+    lot_size: float
+    entry_price: float
+    exit_price: float
+    profit: float
+
+
+@app.get("/")
+def root():
+    return {
+        "message": "Welcome to TradePulse AI API",
+        "docs": "/docs",
+        "health": "/health"
+    }
+
+
+@app.get("/health")
+def health_check():
+    return {"status": "healthy", "service": "TradePulse AI API"}
+
+
+@app.post("/api/v1/accounts", status_code=201)
+def create_account(payload: AccountCreate, db: Session = Depends(get_db)):
+    account = TradingAccount(**payload.model_dump())
+    db.add(account)
+    db.commit()
+    db.refresh(account)
+    return account
+
+
+@app.get("/api/v1/accounts")
+def list_accounts(db: Session = Depends(get_db)):
+    return db.query(TradingAccount).all()
+
+
+@app.post("/api/v1/trades", status_code=201)
+def ingest_trade(payload: TradeCreate, db: Session = Depends(get_db)):
+    account = db.query(TradingAccount).filter(TradingAccount.id == payload.account_id).first()
+    if not account:
+        raise HTTPException(status_code=404, detail="Trading account not found")
+    trade = Trade(**payload.model_dump())
+    db.add(trade)
+    db.commit()
+    db.refresh(trade)
+    return trade
+
+
+@app.get("/api/v1/accounts/{account_id}/trades")
+def list_account_trades(account_id: int, db: Session = Depends(get_db)):
+    account = db.query(TradingAccount).filter(TradingAccount.id == account_id).first()
+    if not account:
+        raise HTTPException(status_code=404, detail="Trading account not found")
+    return account.trades
+
+
+@app.get("/api/v1/accounts/{account_id}/analytics")
+def get_analytics(account_id: int, db: Session = Depends(get_db)):
+    account = db.query(TradingAccount).filter(TradingAccount.id == account_id).first()
+    if not account:
+        raise HTTPException(status_code=404, detail="Trading account not found")
+    metrics = calculate_account_metrics(account.trades, account.initial_balance)
+    return {"account": account.name, "broker": account.broker, **metrics}
+
+
+@app.post("/api/v1/accounts/{account_id}/ai-audit")
+def run_ai_audit(account_id: int, db: Session = Depends(get_db)):
+    account = db.query(TradingAccount).filter(TradingAccount.id == account_id).first()
+    if not account:
+        raise HTTPException(status_code=404, detail="Trading account not found")
+    metrics = calculate_account_metrics(account.trades, account.initial_balance)
+    return generate_ai_trade_audit(account.name, metrics, account.trades)
