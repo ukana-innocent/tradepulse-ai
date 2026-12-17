@@ -19,7 +19,7 @@ def calculate_account_metrics(trades: List[Trade], initial_balance: float) -> di
 
     net_profit = sum(t.profit for t in ordered_trades)
     win_rate = round((len(wins) / total_trades) * 100, 2)
-    profit_factor = round(sum(wins) / sum(losses), 2) if losses else float("inf")
+    profit_factor = round(sum(wins) / sum(losses), 2) if losses else round(sum(wins),2)
 
     # Calculate peak-to-trough maximum drawdown %
     balance = initial_balance

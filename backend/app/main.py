@@ -13,9 +13,8 @@ app = FastAPI(
     title="TradePulse AI API",
     description="Algorithmic Trading Journal, Risk Analytics & AI Strategy Audit REST API",
     version="1.1.0"
-)
+)  
 
-# Allow React frontend (localhost:5173) to communicate with FastAPI
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -24,12 +23,10 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-
 class AccountCreate(BaseModel):
     name: str
     broker: str
     initial_balance: float = 10000.0
-
 
 class TradeCreate(BaseModel):
     account_id: int
@@ -40,7 +37,6 @@ class TradeCreate(BaseModel):
     exit_price: float
     profit: float
 
-
 @app.get("/")
 def root():
     return {
@@ -49,11 +45,9 @@ def root():
         "health": "/health"
     }
 
-
 @app.get("/health")
 def health_check():
     return {"status": "healthy", "service": "TradePulse AI API"}
-
 
 @app.post("/api/v1/accounts", status_code=201)
 def create_account(payload: AccountCreate, db: Session = Depends(get_db)):
@@ -63,11 +57,9 @@ def create_account(payload: AccountCreate, db: Session = Depends(get_db)):
     db.refresh(account)
     return account
 
-
 @app.get("/api/v1/accounts")
 def list_accounts(db: Session = Depends(get_db)):
     return db.query(TradingAccount).all()
-
 
 @app.post("/api/v1/trades", status_code=201)
 def ingest_trade(payload: TradeCreate, db: Session = Depends(get_db)):
@@ -80,14 +72,21 @@ def ingest_trade(payload: TradeCreate, db: Session = Depends(get_db)):
     db.refresh(trade)
     return trade
 
-
 @app.get("/api/v1/accounts/{account_id}/trades")
 def list_account_trades(account_id: int, db: Session = Depends(get_db)):
     account = db.query(TradingAccount).filter(TradingAccount.id == account_id).first()
     if not account:
         raise HTTPException(status_code=404, detail="Trading account not found")
-    return account.trades
+    return db.query(Trade).filter(Trade.account_id == account_id).all()
 
+@app.delete("/api/v1/trades/{trade_id}")
+def delete_trade(trade_id: int, db: Session = Depends(get_db)):
+    trade = db.query(Trade).filter(Trade.id == trade_id).first()
+    if not trade:
+        raise HTTPException(status_code=404, detail="Trade not found")
+    db.delete(trade)
+    db.commit()
+    return {"deleted": True, "id": trade_id}
 
 @app.get("/api/v1/accounts/{account_id}/analytics")
 def get_analytics(account_id: int, db: Session = Depends(get_db)):
@@ -96,7 +95,6 @@ def get_analytics(account_id: int, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="Trading account not found")
     metrics = calculate_account_metrics(account.trades, account.initial_balance)
     return {"account": account.name, "broker": account.broker, **metrics}
-
 
 @app.post("/api/v1/accounts/{account_id}/ai-audit")
 def run_ai_audit(account_id: int, db: Session = Depends(get_db)):
