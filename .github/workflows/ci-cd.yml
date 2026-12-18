@@ -25,7 +25,7 @@ jobs:
       - name: Run automated Pytest suite
         run: |
           cd backend
-          pytest -v
+          python -m pytest -v
 
   docker-build-verify:
     runs-on: ubuntu-latest
