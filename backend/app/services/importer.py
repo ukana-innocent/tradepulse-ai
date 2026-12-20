@@ -1,6 +1,4 @@
-import csv
-import io
-import re
+﻿import csv, io, re
 from html.parser import HTMLParser
 from typing import List, Dict
 
@@ -34,12 +32,16 @@ def _clean_float(val: str) -> float:
     cleaned = re.sub(r"[^\d.\-]", "", val.replace(" ", ""))
     return float(cleaned) if cleaned and cleaned not in ("-", ".") else 0.0
 
+def _decode_bytes(raw: bytes) -> str:
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")) or b"\x00" in raw[:100]:
+        return raw.decode("utf-16", errors="ignore")
+    return raw.decode("utf-8-sig", errors="ignore")
+
 def parse_broker_report(filename: str, content_bytes: bytes) -> List[Dict]:
-    text = content_bytes.decode("utf-8", errors="ignore")
+    text = _decode_bytes(content_bytes)
     lower_name = filename.lower()
     parsed_trades: List[Dict] = []
 
-    # 1. Parse MetaTrader 4 / MetaTrader 5 HTML Statement
     if lower_name.endswith((".html", ".htm")) or "<table" in text.lower():
         parser = _HTMLTableParser()
         parser.feed(text)
@@ -54,32 +56,42 @@ def parse_broker_report(filename: str, content_bytes: bytes) -> List[Dict]:
                     side = cell.upper()
                     side_idx = idx
                     break
-            # MT4/MT5 trade row layout after 'buy'/'sell': [lots, symbol, entry_price, sl, tp, close_time, exit_price, ..., profit]
-            if side and side_idx >= 1 and len(row) >= side_idx + 8:
-                try:
+            if not side or side_idx < 1:
+                continue
+            # Skip MT5 'Orders' section rows (which contain '/' in volume like '0.2 / 0.2' or state like 'filled')
+            if any(s in row_lower for s in ("filled", "canceled", "placed")):
+                continue
+            try:
+                # MT5 Positions layout: [..., Symbol (side_idx-1), Type (side_idx), Volume (+1), Entry (+2), SL (+3), TP (+4), CloseTime (+5), Exit (+6), ..., Profit (-1)]
+                if side_idx >= 3 and len(row) >= side_idx + 8 and "/" not in row[side_idx + 1]:
+                    symbol = re.sub(r"[^A-Za-z0-9._-]", "", row[side_idx - 1]).upper()
+                    lot_size = _clean_float(row[side_idx + 1])
+                    entry_price = _clean_float(row[side_idx + 2])
+                    exit_price = _clean_float(row[side_idx + 6])
+                    profit = _clean_float(row[-1])
+                else:
+                    # Classic MT4 layout: [..., Type (side_idx), Volume (+1), Symbol (+2), Entry (+3), ..., Exit (+7), ..., Profit (-1)]
                     lot_size = _clean_float(row[side_idx + 1])
                     symbol = re.sub(r"[^A-Za-z0-9._-]", "", row[side_idx + 2]).upper()
                     entry_price = _clean_float(row[side_idx + 3])
                     exit_price = _clean_float(row[side_idx + 7])
                     profit = _clean_float(row[-1])
-                    if symbol and lot_size > 0 and exit_price > 0:
-                        parsed_trades.append({
-                            "symbol": symbol,
-                            "direction": side,
-                            "lot_size": lot_size,
-                            "entry_price": entry_price,
-                            "exit_price": exit_price,
-                            "profit": profit
-                        })
-                except Exception:
-                    continue
+                if symbol and lot_size > 0 and exit_price > 0:
+                    parsed_trades.append({
+                        "symbol": symbol,
+                        "direction": side,
+                        "lot_size": lot_size,
+                        "entry_price": entry_price,
+                        "exit_price": exit_price,
+                        "profit": profit
+                    })
+            except Exception:
+                continue
         return parsed_trades
 
-    # 2. Parse CSV Broker Export (auto-detects comma, semicolon, or tab delimiter)
     sample = text[:2048]
     delimiter = ";" if sample.count(";") > sample.count(",") else ("\t" if sample.count("\t") > sample.count(",") else ",")
     reader = csv.DictReader(io.StringIO(text), delimiter=delimiter)
-
     for raw_row in reader:
         row = {k.strip().lower(): (v.strip() if v else "") for k, v in raw_row.items() if k}
         direction = (row.get("type") or row.get("direction") or row.get("side") or "").upper()
@@ -103,5 +115,4 @@ def parse_broker_report(filename: str, content_bytes: bytes) -> List[Dict]:
             })
         except Exception:
             continue
-
     return parsed_trades
