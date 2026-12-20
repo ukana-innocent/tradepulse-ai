@@ -1,5 +1,5 @@
 import os, json, re
-from typing import List, Dict, Optional
+from typing import List, Dict
 from app.models.trade import Trade
 
 def _compute_group_stats(rows: List[Dict]) -> Dict:
@@ -18,19 +18,21 @@ def _compute_group_stats(rows: List[Dict]) -> Dict:
     }
 
 def _parse_intent_fallback(question: str) -> Dict:
-    q = question.lower()
+    q = question.lower().strip()
+    q_compact = re.sub(r"\s+", "", q)
     filters = {}
-    if "london" in q and "overlap" not in q:
-        filters["session"] = "London"
-    elif "overlap" in q:
+
+    if "overlap" in q_compact:
         filters["session"] = "NY Overlap"
-    elif "new york" in q or "ny " in q:
+    elif "london" in q_compact:
+        filters["session"] = "London"
+    elif "newyork" in q_compact or re.search(r"\bny\b", q):
         filters["session"] = "New York"
-    elif "asian" in q or "asia" in q or "tokyo" in q:
+    elif "asian" in q_compact or "asia" in q_compact or "tokyo" in q_compact:
         filters["session"] = "Asian"
 
     for day in ["monday", "tuesday", "wednesday", "thursday", "friday"]:
-        if day in q:
+        if day in q_compact:
             filters["day_of_week"] = day.capitalize()
 
     if "buy" in q and "sell" not in q:
@@ -38,8 +40,16 @@ def _parse_intent_fallback(question: str) -> Dict:
     elif "sell" in q and "buy" not in q:
         filters["direction"] = "SELL"
 
+    # Match any symbol mentioned explicitly (e.g. EURUSD, US500, GBPJPY)
+    sym_match = re.search(r"\b([A-Za-z]{3,6}\d{0,3})\b", question)
+    stop_words = {"top", "worst", "best", "show", "during", "session", "trades", "trading", "profit", "factor", "win", "rate", "compare", "buy", "sell", "which", "day", "week", "most", "profitable", "instruments", "pairs", "symbols", "london", "newyork", "new", "york", "asian", "overlap", "performance", "breakdown", "what", "are", "the", "my", "for", "and", "with"}
+    if sym_match and sym_match.group(1).lower() not in stop_words:
+        filters["symbol"] = sym_match.group(1).upper()
+
     group_by = "symbol"
-    if "session" in q and "session" not in filters:
+    if any(w in q for w in ("instrument", "pair", "symbol", "asset", "currency")):
+        group_by = "symbol"
+    elif "session" in q and "session" not in filters:
         group_by = "session"
     elif "day" in q or "week" in q:
         group_by = "day_of_week"
@@ -47,7 +57,7 @@ def _parse_intent_fallback(question: str) -> Dict:
         group_by = "direction"
 
     ascending = any(w in q for w in ["worst", "lose", "losing", "bottom", "lowest"])
-    limit_match = re.search(r"(?:top|worst|bottom)\s+(\d+)", q)
+    limit_match = re.search(r"(?:top|worst|bottom|best)\s+(\d+)", q)
     limit = int(limit_match.group(1)) if limit_match else 10
     sort_by = "win_rate" if "win rate" in q else ("profit_factor" if "profit factor" in q else "net_profit")
 
@@ -134,7 +144,7 @@ def answer_custom_analytics_query(question: str, trades: List[Trade]) -> Dict:
         answer = (
             f"Filtered by {filter_desc} ({overall['trades']} trades, Net PnL: ${overall['net_profit']:+.2f}, "
             f"Win Rate: {overall['win_rate']}%). Grouped by {group_by.replace('_', ' ')}, "
-            f"#{1} is {lead['label']} with ${lead['net_profit']:+.2f} net PnL ({lead['win_rate']}% WR, {lead['profit_factor']} PF)."
+            f"#1 is {lead['label']} with ${lead['net_profit']:+.2f} net PnL ({lead['win_rate']}% WR, {lead['profit_factor']} PF)."
         )
 
     return {

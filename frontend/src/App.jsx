@@ -126,7 +126,7 @@ const [tradeForm, setTradeForm] = useState({    symbol: 'EURUSD',    direction: 
       const res = await fetch(`${API_BASE}/api/v1/accounts/${selectedId}/upload-report`, { method: "POST", body: fd });
       const data = await res.json();
       if (!res.ok) setError(data.detail || "Failed to parse report.");
-      else { setStatusMsg(`Imported ${data.imported_count} trades from ${data.filename}!`); await fetchAccountDetails(selectedId); }
+      else { setStatusMsg(`Imported ${data.imported_count} new trades (${data.updated_count || 0} existing updated, 0 duplicates) from ${data.filename}!`); await fetchAccountDetails(selectedId); }
     } catch { setError("Error uploading broker statement."); }
     finally { setImporting(false); e.target.value = ""; }
   };
