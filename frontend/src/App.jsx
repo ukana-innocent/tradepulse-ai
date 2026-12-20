@@ -80,6 +80,9 @@ const [loadingAudit, setLoadingAudit] = useState(false);
   const [importing, setImporting] = useState(false);
   const [statusMsg, setStatusMsg] = useState("");
   const [dateRange, setDateRange] = useState({ start: "", end: "" });
+  const [customQuestion, setCustomQuestion] = useState("");
+  const [customResult, setCustomResult] = useState(null);
+  const [askingAi, setAskingAi] = useState(false);
 const [error, setError] = useState('');
 const [accForm, setAccForm] = useState({ name: '', broker: '', initial_balance: 10000 });
 const [tradeForm, setTradeForm] = useState({    symbol: 'EURUSD',    direction: 'BUY',    lot_size: 1.0,    entry_price: 1.0850,    exit_price: 1.0910,    profit: 600  });
@@ -131,10 +134,91 @@ const [tradeForm, setTradeForm] = useState({    symbol: 'EURUSD',    direction: 
     const res = await fetch(`${API_BASE}/api/v1/trades/${id}`, { method: "DELETE" });
     if (res.ok) fetchAccountDetails(selectedId);
   };
+  const handleAskCustomAi = async (e, presetQ = null) => {
+    if (e) e.preventDefault();
+    const q = (presetQ || customQuestion).trim();
+    if (!q || !selectedId) return;
+    if (presetQ) setCustomQuestion(presetQ);
+    setAskingAi(true);
+    try {
+      const res = await fetch(`${API_BASE}/api/v1/accounts/${selectedId}/ask-ai${buildQuery()}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ question: q })
+      });
+      setCustomResult(await res.json());
+    } finally {
+      setAskingAi(false);
+    }
+  };
+
   const handleRunAiAudit = async () => {    if (!selectedId) return;
       setLoadingAudit(true);    try {      const res = await fetch(`${API_BASE}/api/v1/accounts/${selectedId}/ai-audit${buildQuery()}`, { method: 'POST' });
       setAudit(await res.json());    } finally {      setLoadingAudit(false);    }  };  return (    <div className="app-container">      <header className="header">        <div className="brand">          <Activity size={28} color="#3b82f6" />          <h1>TradePulse AI</h1>          <span className="badge">Algorithmic Risk &amp; Journal</span>        </div>        <div className="account-controls">          <select value={selectedId} onChange={(e) => setSelectedId(e.target.value)}>            <option value="">Select Trading Account...</option>            {accounts.map((acc) => (              <option key={acc.id} value={acc.id}>                {acc.name} ({acc.broker})              </option>            ))}          </select>          <button className="btn-ai" onClick={handleRunAiAudit} disabled={!selectedId || loadingAudit}>            <BrainCircuit size={16} />            {loadingAudit ? 'Auditing...' : 'Run AI Strategy Audit'}          </button>        </div>      </header>      {error && <div className="error-banner">{error}</div>}
       {statusMsg && <div className="card" style={{ borderColor: "#10b981", color: "#6ee7b7", marginBottom: "1rem", padding: "0.75rem 1rem" }}>{statusMsg}</div>}      {selectedId && (
+        <section className="card" style={{ marginBottom: "1.25rem", borderColor: "#3b82f6" }}>
+          <div className="section-title" style={{ marginBottom: "0.5rem" }}>
+            <span style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+              <BrainCircuit size={18} color="#60a5fa" />
+              Ask TradePulse AI Custom Analytics
+            </span>
+            {customResult && <button type="button" onClick={() => setCustomResult(null)} style={{ background: "#1f2937", padding: "0.25rem 0.6rem", fontSize: "0.75rem" }}>Clear Result</button>}
+          </div>
+          <form onSubmit={handleAskCustomAi} style={{ display: "flex", gap: "0.5rem", marginBottom: "0.6rem" }}>
+            <input
+              placeholder="Ask anything... e.g., Top 5 performing instruments during London session"
+              value={customQuestion}
+              onChange={(e) => setCustomQuestion(e.target.value)}
+              style={{ flex: 1 }}
+            />
+            <button type="submit" disabled={askingAi || !customQuestion.trim()}>{askingAi ? "Analyzing..." : "Analyze"}</button>
+          </form>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem" }}>
+            {[
+              "Top 5 performing instruments during London session",
+              "Compare BUY vs SELL win rate",
+              "Performance breakdown by trading session",
+              "Which day of the week is most profitable?"
+            ].map((sample) => (
+              <button key={sample} type="button" onClick={() => handleAskCustomAi(null, sample)} style={{ background: "#0b1120", border: "1px solid #1f2937", color: "#9ca3af", padding: "0.25rem 0.6rem", fontSize: "0.75rem" }}>
+                {sample}
+              </button>
+            ))}
+          </div>
+
+          {customResult && (
+            <div style={{ marginTop: "1rem", paddingTop: "1rem", borderTop: "1px solid #1f2937" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.5rem" }}>
+                <span style={{ fontSize: "0.8rem", color: "#93c5fd" }}>Filter: <strong>{customResult.filter_applied}</strong> | Grouped by: <strong>{customResult.grouped_by}</strong></span>
+                <span className="badge">{customResult.mode}</span>
+              </div>
+              <p style={{ color: "#e5e7eb", fontSize: "0.9rem", marginBottom: "0.9rem" }}>{customResult.answer}</p>
+              <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
+                {customResult.results?.map((item) => {
+                  const maxAbs = Math.max(...customResult.results.map((r) => Math.abs(r.net_profit)), 1);
+                  const pct = Math.min(100, Math.round((Math.abs(item.net_profit) / maxAbs) * 100));
+                  return (
+                    <div key={item.label} style={{ background: "#0b1120", border: "1px solid #1f2937", borderRadius: "0.45rem", padding: "0.55rem 0.75rem" }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.85rem", marginBottom: "0.3rem" }}>
+                        <strong>{item.label}</strong>
+                        <span>
+                          <span style={{ color: "#9ca3af", marginRight: "0.75rem" }}>{item.trades} trades | {item.win_rate}% WR | {item.profit_factor} PF</span>
+                          <strong className={item.net_profit >= 0 ? "text-green" : "text-red"}>{item.net_profit >= 0 ? "+" : ""}${item.net_profit.toFixed(2)}</strong>
+                        </span>
+                      </div>
+                      <div style={{ height: "6px", background: "#1f2937", borderRadius: "999px", overflow: "hidden" }}>
+                        <div style={{ width: `${pct}%`, height: "100%", background: item.net_profit >= 0 ? "#10b981" : "#ef4444" }} />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </section>
+      )}
+
+      {selectedId && (
         <div className="card" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "0.75rem", marginBottom: "1.25rem", padding: "0.75rem 1rem" }}>
           <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
             <span style={{ color: "#9ca3af", fontSize: "0.85rem", fontWeight: 600 }}>Date Filter:</span>

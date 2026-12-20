@@ -10,11 +10,14 @@ from app.models.trade import TradingAccount, Trade
 from app.services.analytics import calculate_account_metrics
 from app.services.ai_coach import generate_ai_trade_audit
 from app.services.importer import parse_broker_report
+from app.services.nl_analytics import answer_custom_analytics_query
 
 Base.metadata.create_all(bind=engine)
 with engine.begin() as conn:
     try:
         conn.execute(text("ALTER TABLE trades ADD COLUMN IF NOT EXISTS closed_at VARCHAR"))
+        conn.execute(text("ALTER TABLE trades ADD COLUMN IF NOT EXISTS session VARCHAR"))
+        conn.execute(text("ALTER TABLE trades ADD COLUMN IF NOT EXISTS day_of_week VARCHAR"))
     except Exception:
         pass
 
@@ -80,9 +83,25 @@ async def upload_broker_report(account_id: int, file: UploadFile = File(...), db
     trades_data = parse_broker_report(file.filename or "report.csv", await file.read())
     if not trades_data:
         raise HTTPException(status_code=400, detail="No valid closed BUY/SELL trades detected.")
-    created = [Trade(account_id=account_id, **item) for item in trades_data]
-    db.add_all(created); db.commit()
-    return {"imported_count": len(created), "filename": file.filename}
+    existing = db.query(Trade).filter(Trade.account_id == account_id).all()
+    existing_map = {
+        (t.symbol, t.direction, round(t.lot_size, 4), round(t.entry_price, 5), round(t.exit_price, 5), round(t.profit, 2)): t
+        for t in existing
+    }
+    added, updated = 0, 0
+    for item in trades_data:
+        key = (item["symbol"], item["direction"], round(item["lot_size"], 4), round(item["entry_price"], 5), round(item["exit_price"], 5), round(item["profit"], 2))
+        if key in existing_map:
+            t = existing_map[key]
+            t.closed_at = item.get("closed_at", t.closed_at)
+            t.session = item.get("session", t.session)
+            t.day_of_week = item.get("day_of_week", t.day_of_week)
+            updated += 1
+        else:
+            db.add(Trade(account_id=account_id, **item))
+            added += 1
+    db.commit()
+    return {"imported_count": added, "updated_count": updated, "filename": file.filename}
 
 @app.get("/api/v1/accounts/{account_id}/trades")
 def list_account_trades(account_id: int, start_date: Optional[str] = None, end_date: Optional[str] = None, db: Session = Depends(get_db)):
@@ -105,6 +124,17 @@ def get_analytics(account_id: int, start_date: Optional[str] = None, end_date: O
         raise HTTPException(status_code=404, detail="Trading account not found")
     filtered = _filter_trades(acc.trades, start_date, end_date)
     return {"account": acc.name, "broker": acc.broker, **calculate_account_metrics(filtered, acc.initial_balance)}
+
+class AskQuery(BaseModel):
+    question: str
+
+@app.post("/api/v1/accounts/{account_id}/ask-ai")
+def ask_custom_analytics(account_id: int, payload: AskQuery, start_date: Optional[str] = None, end_date: Optional[str] = None, db: Session = Depends(get_db)):
+    acc = db.query(TradingAccount).filter(TradingAccount.id == account_id).first()
+    if not acc:
+        raise HTTPException(status_code=404, detail="Trading account not found")
+    filtered = _filter_trades(acc.trades, start_date, end_date)
+    return answer_custom_analytics_query(payload.question, filtered)
 
 @app.post("/api/v1/accounts/{account_id}/ai-audit")
 def run_ai_audit(account_id: int, start_date: Optional[str] = None, end_date: Optional[str] = None, db: Session = Depends(get_db)):

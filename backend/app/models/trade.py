@@ -1,4 +1,4 @@
-﻿from sqlalchemy import Column, Integer, String, Float, ForeignKey, DateTime
+from sqlalchemy import Column, Integer, String, Float, ForeignKey, DateTime
 from sqlalchemy.orm import relationship
 from datetime import datetime, timezone
 from app.core.database import Base
@@ -23,4 +23,6 @@ class Trade(Base):
     exit_price = Column(Float, nullable=False)
     profit = Column(Float, nullable=False)
     closed_at = Column(String, default=lambda: datetime.now(timezone.utc).strftime("%Y-%m-%d"), index=True)
+    session = Column(String, default="London", index=True)
+    day_of_week = Column(String, default="Wednesday", index=True)
     account = relationship("TradingAccount", back_populates="trades")
