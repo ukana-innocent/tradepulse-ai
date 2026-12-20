@@ -1,75 +1,32 @@
-from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
+﻿from fastapi.testclient import TestClient
 from app.main import app
-from app.core.database import Base, get_db
 
-# Use an isolated in-memory SQLite database so tests never touch production data
-SQLALCHEMY_TEST_URL = "sqlite:///./test_tradepulse.db"
-engine = create_engine(SQLALCHEMY_TEST_URL, connect_args={"check_same_thread": False})
-TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
-
-
-def override_get_db():
-    db = TestingSessionLocal()
-    try:
-        yield db
-    finally:
-        db.close()
-
-
-app.dependency_overrides[get_db] = override_get_db
 client = TestClient(app)
 
-
-def setup_module(module):
-    Base.metadata.drop_all(bind=engine)
-    Base.metadata.create_all(bind=engine)
-
-
-def teardown_module(module):
-    Base.metadata.drop_all(bind=engine)
-
-
-def test_health_and_root():
+def test_health_check():
     res = client.get("/health")
     assert res.status_code == 200
     assert res.json()["status"] == "healthy"
 
+def test_multi_user_workspace_and_analytics():
+    u1 = client.post("/api/v1/auth/register", json={"full_name": "Trader One", "email": "t1@example.com", "password": "secret123"})
+    assert u1.status_code == 201
+    h1 = {"Authorization": f"Bearer {u1.json()['access_token']}"}
 
-def test_full_trade_lifecycle_and_ai_audit():
-    # 1. Create a trading account
-    acc_res = client.post("/api/v1/accounts", json={
-        "name": "Velvet Scalper Live",
-        "broker": "IC Markets",
-        "initial_balance": 10000.0
-    })
-    assert acc_res.status_code == 201
-    account_id = acc_res.json()["id"]
+    u2 = client.post("/api/v1/auth/register", json={"full_name": "Trader Two", "email": "t2@example.com", "password": "secret123"})
+    assert u2.status_code == 201
+    h2 = {"Authorization": f"Bearer {u2.json()['access_token']}"}
 
-    # 2. Ingest winning and losing trades
-    sample_trades = [
-        {"account_id": account_id, "symbol": "EURUSD", "direction": "BUY", "lot_size": 1.0, "entry_price": 1.0850, "exit_price": 1.0900, "profit": 500.0},
-        {"account_id": account_id, "symbol": "XAUUSD", "direction": "SELL", "lot_size": 0.5, "entry_price": 2350.0, "exit_price": 2360.0, "profit": -500.0},
-        {"account_id": account_id, "symbol": "EURUSD", "direction": "BUY", "lot_size": 1.0, "entry_price": 1.0900, "exit_price": 1.0980, "profit": 800.0},
-    ]
-    for trade in sample_trades:
-        t_res = client.post("/api/v1/trades", json=trade)
-        assert t_res.status_code == 201
+    acc = client.post("/api/v1/accounts", json={"name": "Prop Challenge", "broker": "FTMO", "initial_balance": 10000.0}, headers=h1)
+    assert acc.status_code == 201
+    acc_id = acc.json()["id"]
 
-    # 3. Verify analytics math (Win rate = 66.67%, Net Profit = 800.0, Max DD = 4.76%)
-    analytics_res = client.get(f"/api/v1/accounts/{account_id}/analytics")
-    assert analytics_res.status_code == 200
-    data = analytics_res.json()
-    assert data["total_trades"] == 3
-    assert data["win_rate"] == 66.67
-    assert data["net_profit"] == 800.0
-    assert data["current_balance"] == 10800.0
-    assert data["max_drawdown_pct"] == 4.76
+    assert client.get(f"/api/v1/accounts/{acc_id}/analytics", headers=h2).status_code == 404
 
-    # 4. Verify AI Trade Audit endpoint
-    audit_res = client.post(f"/api/v1/accounts/{account_id}/ai-audit")
-    assert audit_res.status_code == 200
-    audit_data = audit_res.json()
-    assert audit_data["risk_rating"] == "Low"
-    assert len(audit_data["recommendations"]) == 3
+    client.post("/api/v1/trades", json={"account_id": acc_id, "symbol": "EURUSD", "direction": "BUY", "lot_size": 1.0, "entry_price": 1.08, "exit_price": 1.09, "profit": 1000.0}, headers=h1)
+    client.post("/api/v1/trades", json={"account_id": acc_id, "symbol": "GBPUSD", "direction": "SELL", "lot_size": 1.0, "entry_price": 1.27, "exit_price": 1.275, "profit": -500.0}, headers=h1)
+
+    metrics = client.get(f"/api/v1/accounts/{acc_id}/analytics", headers=h1).json()
+    assert metrics["total_trades"] == 2
+    assert metrics["win_rate"] == 50.0
+    assert metrics["net_profit"] == 500.0

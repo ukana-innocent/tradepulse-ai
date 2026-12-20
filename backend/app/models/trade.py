@@ -3,13 +3,24 @@ from sqlalchemy.orm import relationship
 from datetime import datetime, timezone
 from app.core.database import Base
 
+class User(Base):
+    __tablename__ = "users"
+    id = Column(Integer, primary_key=True, index=True)
+    email = Column(String, unique=True, index=True, nullable=False)
+    full_name = Column(String, nullable=False)
+    hashed_password = Column(String, nullable=False)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+    accounts = relationship("TradingAccount", back_populates="owner", cascade="all, delete-orphan")
+
 class TradingAccount(Base):
     __tablename__ = "trading_accounts"
     id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=True, index=True)
     name = Column(String, nullable=False)
     broker = Column(String, nullable=False)
     initial_balance = Column(Float, default=10000.0)
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+    owner = relationship("User", back_populates="accounts")
     trades = relationship("Trade", back_populates="account", cascade="all, delete-orphan")
 
 class Trade(Base):

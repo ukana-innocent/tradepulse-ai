@@ -31,6 +31,40 @@ function EquityCurveChart({ curve, initialBalance }) {
 
   const yTicks = [maxVal, (maxVal + minVal) / 2, minVal];
 
+  if (!token) {
+    return (
+      <div className="app-container" style={{ maxWidth: "460px", marginTop: "4rem" }}>
+        <div className="card">
+          <div className="brand" style={{ justifyContent: "center", marginBottom: "1rem" }}>
+            <Activity size={30} color="#3b82f6" />
+            <h1>TradePulse AI</h1>
+          </div>
+          <p style={{ textAlign: "center", color: "#9ca3af", fontSize: "0.88rem", marginBottom: "1.25rem" }}>
+            {authMode === "login" ? "Sign in to access your private trading workspace" : "Create your free algorithmic journal account"}
+          </p>
+          {error && <div className="error-banner">{error}</div>}
+          <form onSubmit={handleAuthSubmit} style={{ display: "flex", flexDirection: "column", gap: "0.85rem" }}>
+            {authMode === "register" && (
+              <input placeholder="Full Name (e.g., Ukana Innocent)" value={authForm.full_name} onChange={(e) => setAuthForm({ ...authForm, full_name: e.target.value })} required />
+            )}
+            <input type="email" placeholder="Email Address" value={authForm.email} onChange={(e) => setAuthForm({ ...authForm, email: e.target.value })} required />
+            <input type="password" placeholder="Password (min 6 characters)" value={authForm.password} onChange={(e) => setAuthForm({ ...authForm, password: e.target.value })} required />
+            <button type="submit" disabled={authLoading}>
+              {authLoading ? "Please wait..." : (authMode === "login" ? "Sign In" : "Create Workspace")}
+            </button>
+          </form>
+          <div style={{ textAlign: "center", marginTop: "1rem", fontSize: "0.85rem", color: "#9ca3af" }}>
+            {authMode === "login" ? (
+              <span>New to TradePulse AI? <button type="button" onClick={() => { setAuthMode("register"); setError(""); }} style={{ background: "transparent", color: "#60a5fa", padding: 0, textDecoration: "underline" }}>Create an account</button></span>
+            ) : (
+              <span>Already have an account? <button type="button" onClick={() => { setAuthMode("login"); setError(""); }} style={{ background: "transparent", color: "#60a5fa", padding: 0, textDecoration: "underline" }}>Sign in</button></span>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="card" style={{ marginBottom: "1.5rem" }}>
       <div className="section-title" style={{ marginBottom: "0.5rem" }}>
@@ -71,7 +105,64 @@ function EquityCurveChart({ curve, initialBalance }) {
   );
 }
 
-export default function App() {  const [accounts, setAccounts] = useState([]);
+export default function App() {
+  const [token, setToken] = useState(() => localStorage.getItem("tp_token") || "");
+  const [currentUser, setCurrentUser] = useState(() => {
+    try { return JSON.parse(localStorage.getItem("tp_user") || "null"); } catch { return null; }
+  });
+  const [authMode, setAuthMode] = useState("login");
+  const [authForm, setAuthForm] = useState({ full_name: "", email: "", password: "" });
+  const [authLoading, setAuthLoading] = useState(false);
+
+  const authFetch = (url, options = {}) => {
+    const headers = { ...(options.headers || {}) };
+    if (token) headers["Authorization"] = `Bearer ${token}`;
+    return fetch(url, { ...options, headers });
+  };
+
+  const handleLogout = () => {
+    localStorage.removeItem("tp_token");
+    localStorage.removeItem("tp_user");
+    setToken("");
+    setCurrentUser(null);
+    setAccounts([]);
+    setSelectedId("");
+    setAnalytics(null);
+    setTrades([]);
+    setAudit(null);
+    setCustomResult(null);
+  };
+
+  const handleAuthSubmit = async (e) => {
+    e.preventDefault();
+    setAuthLoading(true);
+    setError("");
+    try {
+      const endpoint = authMode === "login" ? "/api/v1/auth/login" : "/api/v1/auth/register";
+      const payload = authMode === "login"
+        ? { email: authForm.email, password: authForm.password }
+        : authForm;
+      const res = await fetch(`${API_BASE}${endpoint}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.detail || "Authentication failed.");
+      } else {
+        localStorage.setItem("tp_token", data.access_token);
+        localStorage.setItem("tp_user", JSON.stringify(data.user));
+        setToken(data.access_token);
+        setCurrentUser(data.user);
+        setAuthForm({ full_name: "", email: "", password: "" });
+      }
+    } catch {
+      setError("Cannot reach FastAPI backend at " + API_BASE);
+    } finally {
+      setAuthLoading(false);
+    }
+  };  const [accounts, setAccounts] = useState([]);
 const [selectedId, setSelectedId] = useState('');
 const [analytics, setAnalytics] = useState(null);
 const [trades, setTrades] = useState([]);
@@ -86,7 +177,9 @@ const [loadingAudit, setLoadingAudit] = useState(false);
 const [error, setError] = useState('');
 const [accForm, setAccForm] = useState({ name: '', broker: '', initial_balance: 10000 });
 const [tradeForm, setTradeForm] = useState({    symbol: 'EURUSD',    direction: 'BUY',    lot_size: 1.0,    entry_price: 1.0850,    exit_price: 1.0910,    profit: 600  });
-  const fetchAccounts = async () => {    try {      const res = await fetch(`${API_BASE}/api/v1/accounts`);
+  const fetchAccounts = async () => {    try {      if (!token) return;
+      const res = await authFetch(`${API_BASE}/api/v1/accounts`);
+      if (res.status === 401) { handleLogout(); return; }
   const data = await res.json();
   setAccounts(data);
   if (data.length > 0 && !selectedId) {        setSelectedId(String(data[0].id));
@@ -107,23 +200,23 @@ const [tradeForm, setTradeForm] = useState({    symbol: 'EURUSD',    direction: 
     setDateRange({ start: start.toISOString().slice(0, 10), end: end.toISOString().slice(0, 10) });
   };
 
-  const fetchAccountDetails = async (id) => {    if (!id) return;    try {      const [metricsRes, tradesRes] = await Promise.all([        fetch(`${API_BASE}/api/v1/accounts/${id}/analytics${buildQuery()}`),        fetch(`${API_BASE}/api/v1/accounts/${id}/trades${buildQuery()}`)      ]);
+  const fetchAccountDetails = async (id) => {    if (!id) return;    try {      const [metricsRes, tradesRes] = await Promise.all([        authFetch(`${API_BASE}/api/v1/accounts/${id}/analytics${buildQuery()}`),        authFetch(`${API_BASE}/api/v1/accounts/${id}/trades${buildQuery()}`)      ]);
   setAnalytics(await metricsRes.json());      setTrades(await tradesRes.json());      setAudit(null);    } catch {      setError('Failed to load account metrics.');    }  };  useEffect(() => {    fetchAccounts();  }, []);  useEffect(() => {    if (selectedId) fetchAccountDetails(selectedId);  }, [selectedId, dateRange]);
-  const handleCreateAccount = async (e) => {    e.preventDefault();    if (!accForm.name || !accForm.broker) return;    const res = await fetch(`${API_BASE}/api/v1/accounts`, {      method: 'POST',      headers: { 'Content-Type': 'application/json' },      body: JSON.stringify({ ...accForm, initial_balance: Number(accForm.initial_balance) })    });    if (res.ok) {      const created = await res.json();
+  const handleCreateAccount = async (e) => {    e.preventDefault();    if (!accForm.name || !accForm.broker) return;    const res = await authFetch(`${API_BASE}/api/v1/accounts`, {      method: 'POST',      headers: { 'Content-Type': 'application/json' },      body: JSON.stringify({ ...accForm, initial_balance: Number(accForm.initial_balance) })    });    if (res.ok) {      const created = await res.json();
     setAccForm({ name: '', broker: '', initial_balance: 10000 });
     
     await fetchAccounts();      setSelectedId(String(created.id));    }  };
     const handleLogTrade = async (e) => {    e.preventDefault();
     
     if (!selectedId) return;
-    const res = await fetch(`${API_BASE}/api/v1/trades`, {      method: 'POST',      headers: { 'Content-Type': 'application/json' },      body: JSON.stringify({        account_id: Number(selectedId),        symbol: tradeForm.symbol.toUpperCase(),        direction: tradeForm.direction,        lot_size: Number(tradeForm.lot_size),        entry_price: Number(tradeForm.entry_price),        exit_price: Number(tradeForm.exit_price),        profit: Number(tradeForm.profit)      })    });    if (res.ok) {      fetchAccountDetails(selectedId);    }  };
+    const res = await authFetch(`${API_BASE}/api/v1/trades`, {      method: 'POST',      headers: { 'Content-Type': 'application/json' },      body: JSON.stringify({        account_id: Number(selectedId),        symbol: tradeForm.symbol.toUpperCase(),        direction: tradeForm.direction,        lot_size: Number(tradeForm.lot_size),        entry_price: Number(tradeForm.entry_price),        exit_price: Number(tradeForm.exit_price),        profit: Number(tradeForm.profit)      })    });    if (res.ok) {      fetchAccountDetails(selectedId);    }  };
     const handleFileUpload = async (e) => {
     const file = e.target.files?.[0];
     if (!file || !selectedId) return;
     setImporting(true); setError(""); setStatusMsg("");
     try {
       const fd = new FormData(); fd.append("file", file);
-      const res = await fetch(`${API_BASE}/api/v1/accounts/${selectedId}/upload-report`, { method: "POST", body: fd });
+      const res = await authFetch(`${API_BASE}/api/v1/accounts/${selectedId}/upload-report`, { method: "POST", body: fd });
       const data = await res.json();
       if (!res.ok) setError(data.detail || "Failed to parse report.");
       else { setStatusMsg(`Imported ${data.imported_count} new trades (${data.updated_count || 0} existing updated, 0 duplicates) from ${data.filename}!`); await fetchAccountDetails(selectedId); }
@@ -141,7 +234,7 @@ const [tradeForm, setTradeForm] = useState({    symbol: 'EURUSD',    direction: 
     if (presetQ) setCustomQuestion(presetQ);
     setAskingAi(true);
     try {
-      const res = await fetch(`${API_BASE}/api/v1/accounts/${selectedId}/ask-ai${buildQuery()}`, {
+      const res = await authFetch(`${API_BASE}/api/v1/accounts/${selectedId}/ask-ai${buildQuery()}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ question: q })
@@ -153,7 +246,7 @@ const [tradeForm, setTradeForm] = useState({    symbol: 'EURUSD',    direction: 
   };
 
   const handleRunAiAudit = async () => {    if (!selectedId) return;
-      setLoadingAudit(true);    try {      const res = await fetch(`${API_BASE}/api/v1/accounts/${selectedId}/ai-audit${buildQuery()}`, { method: 'POST' });
+      setLoadingAudit(true);    try {      const res = await authFetch(`${API_BASE}/api/v1/accounts/${selectedId}/ai-audit${buildQuery()}`, { method: 'POST' });
       setAudit(await res.json());    } finally {      setLoadingAudit(false);    }  };  return (    <div className="app-container">      <header className="header">        <div className="brand">          <Activity size={28} color="#3b82f6" />          <h1>TradePulse AI</h1>          <span className="badge">Algorithmic Risk &amp; Journal</span>        </div>        <div className="account-controls">          <select value={selectedId} onChange={(e) => setSelectedId(e.target.value)}>            <option value="">Select Trading Account...</option>            {accounts.map((acc) => (              <option key={acc.id} value={acc.id}>                {acc.name} ({acc.broker})              </option>            ))}          </select>          <button className="btn-ai" onClick={handleRunAiAudit} disabled={!selectedId || loadingAudit}>            <BrainCircuit size={16} />            {loadingAudit ? 'Auditing...' : 'Run AI Strategy Audit'}          </button>        </div>      </header>      {error && <div className="error-banner">{error}</div>}
       {statusMsg && <div className="card" style={{ borderColor: "#10b981", color: "#6ee7b7", marginBottom: "1rem", padding: "0.75rem 1rem" }}>{statusMsg}</div>}      {selectedId && (
         <section className="card" style={{ marginBottom: "1.25rem", borderColor: "#3b82f6" }}>
