@@ -1,4 +1,4 @@
-from fastapi import FastAPI, Depends, HTTPException
+from fastapi import FastAPI, Depends, HTTPException, UploadFile, File
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
 from pydantic import BaseModel
@@ -6,14 +6,15 @@ from app.core.database import Base, engine, get_db
 from app.models.trade import TradingAccount, Trade
 from app.services.analytics import calculate_account_metrics
 from app.services.ai_coach import generate_ai_trade_audit
+from app.services.importer import parse_broker_report
 
 Base.metadata.create_all(bind=engine)
 
 app = FastAPI(
     title="TradePulse AI API",
     description="Algorithmic Trading Journal, Risk Analytics & AI Strategy Audit REST API",
-    version="1.1.0"
-)  
+    version="1.2.0"
+)
 
 app.add_middleware(
     CORSMiddleware,
@@ -71,6 +72,29 @@ def ingest_trade(payload: TradeCreate, db: Session = Depends(get_db)):
     db.commit()
     db.refresh(trade)
     return trade
+
+@app.post("/api/v1/accounts/{account_id}/upload-report", status_code=201)
+async def upload_broker_report(
+    account_id: int,
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db)
+):
+    account = db.query(TradingAccount).filter(TradingAccount.id == account_id).first()
+    if not account:
+        raise HTTPException(status_code=404, detail="Trading account not found")
+
+    raw_bytes = await file.read()
+    trades_data = parse_broker_report(file.filename or "report.csv", raw_bytes)
+    if not trades_data:
+        raise HTTPException(
+            status_code=400,
+            detail="No valid closed BUY/SELL trades detected. Export an MT4/MT5 HTML Statement or CSV trade history."
+        )
+
+    created_trades = [Trade(account_id=account_id, **item) for item in trades_data]
+    db.add_all(created_trades)
+    db.commit()
+    return {"imported_count": len(created_trades), "filename": file.filename}
 
 @app.get("/api/v1/accounts/{account_id}/trades")
 def list_account_trades(account_id: int, db: Session = Depends(get_db)):
