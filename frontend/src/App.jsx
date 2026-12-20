@@ -6,25 +6,30 @@ function EquityCurveChart({ curve, initialBalance }) {
   if (!curve || curve.length < 2) return null;
 
   const width = 760;
-  const height = 210;
-  const padX = 44;
+  const height = 220;
+  const padLeft = 68;
+  const padRight = 24;
   const padY = 24;
   const balances = curve.map((d) => d.balance);
   const minVal = Math.min(...balances, initialBalance);
   const maxVal = Math.max(...balances, initialBalance);
   const span = maxVal - minVal || 1;
 
+  const toY = (val) => height - padY - ((val - minVal) / span) * (height - padY * 2);
+
   const points = curve.map((d, idx) => {
-    const x = padX + (idx / (curve.length - 1)) * (width - padX * 2);
-    const y = height - padY - ((d.balance - minVal) / span) * (height - padY * 2);
+    const x = padLeft + (idx / (curve.length - 1)) * (width - padLeft - padRight);
+    const y = toY(d.balance);
     return { ...d, x, y };
   });
 
   const linePath = points.map((pt, i) => `${i === 0 ? "M" : "L"} ${pt.x.toFixed(1)} ${pt.y.toFixed(1)}`).join(" ");
   const areaPath = `${linePath} L ${points[points.length - 1].x.toFixed(1)} ${height - padY} L ${points[0].x.toFixed(1)} ${height - padY} Z`;
-  const baselineY = height - padY - ((initialBalance - minVal) / span) * (height - padY * 2);
+  const baselineY = toY(initialBalance);
   const active = hoverIdx !== null ? points[hoverIdx] : points[points.length - 1];
   const isUp = active.balance >= initialBalance;
+
+  const yTicks = [maxVal, (maxVal + minVal) / 2, minVal];
 
   return (
     <div className="card" style={{ marginBottom: "1.5rem" }}>
@@ -34,14 +39,25 @@ function EquityCurveChart({ curve, initialBalance }) {
           {active.label}: ${active.balance.toLocaleString()} (DD: {active.drawdown_pct}%)
         </span>
       </div>
-      <svg viewBox={`0 0 ${width} ${height}`} style={{ width: "100%", height: "210px", overflow: "visible" }}>
+      <svg viewBox={`0 0 ${width} ${height}`} style={{ width: "100%", height: "220px", overflow: "visible" }}>
         <defs>
           <linearGradient id="eqGrad" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stopColor={isUp ? "#10b981" : "#ef4444"} stopOpacity="0.32" />
             <stop offset="100%" stopColor={isUp ? "#10b981" : "#ef4444"} stopOpacity="0.0" />
           </linearGradient>
         </defs>
-        <line x1={padX} y1={baselineY} x2={width - padX} y2={baselineY} stroke="#374151" strokeDasharray="4 4" strokeWidth="1" />
+        {yTicks.map((val, idx) => {
+          const yPos = toY(val);
+          return (
+            <g key={idx}>
+              <line x1={padLeft} y1={yPos} x2={width - padRight} y2={yPos} stroke="#1f2937" strokeWidth="1" />
+              <text x={padLeft - 8} y={yPos + 4} textAnchor="end" fill="#9ca3af" fontSize="11">
+                ${val.toLocaleString(undefined, { maximumFractionDigits: 0 })}
+              </text>
+            </g>
+          );
+        })}
+        <line x1={padLeft} y1={baselineY} x2={width - padRight} y2={baselineY} stroke="#4b5563" strokeDasharray="4 4" strokeWidth="1" />
         <path d={areaPath} fill="url(#eqGrad)" />
         <path d={linePath} fill="none" stroke={isUp ? "#10b981" : "#ef4444"} strokeWidth="2.5" />
         {points.map((pt, idx) => (
@@ -144,26 +160,46 @@ const [tradeForm, setTradeForm] = useState({    symbol: 'EURUSD',    direction: 
         />
       )}
 
-      {analytics && analytics.symbol_breakdown && analytics.symbol_breakdown.length > 0 && (
-        <section className="card" style={{ marginBottom: "1.5rem" }}>
-          <div className="section-title"><span>Symbol Edge Breakdown</span></div>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: "0.75rem" }}>
-            {analytics.symbol_breakdown.map((sym) => (
-              <div key={sym.symbol} style={{ background: "#0b1120", border: "1px solid #1f2937", borderRadius: "0.5rem", padding: "0.75rem" }}>
-                <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "0.3rem" }}>
-                  <strong>{sym.symbol}</strong>
-                  <span className={sym.net_profit >= 0 ? "text-green" : "text-red"} style={{ fontWeight: 600 }}>
-                    {sym.net_profit >= 0 ? "+" : ""}${sym.net_profit.toFixed(2)}
-                  </span>
+            {analytics && analytics.symbol_breakdown && analytics.symbol_breakdown.length > 0 && (() => {
+        const top5 = analytics.symbol_breakdown.filter((x) => x.net_profit >= 0).slice(0, 5);
+        const worst5 = [...analytics.symbol_breakdown].filter((x) => x.net_profit < 0).sort((a, b) => a.net_profit - b.net_profit).slice(0, 5);
+        return (
+          <section style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: "1.25rem", marginBottom: "1.5rem" }}>
+            <div className="card">
+              <div className="section-title"><span style={{ color: "#34d399" }}>Top 5 Performers</span></div>
+              {top5.length === 0 ? <p style={{ color: "#9ca3af", fontSize: "0.85rem" }}>No profitable symbols in this period.</p> : (
+                <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
+                  {top5.map((sym) => (
+                    <div key={sym.symbol} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", background: "#0b1120", border: "1px solid #1f2937", borderRadius: "0.45rem", padding: "0.55rem 0.75rem" }}>
+                      <div>
+                        <strong>{sym.symbol}</strong>
+                        <div style={{ fontSize: "0.75rem", color: "#9ca3af" }}>{sym.trades} trades | {sym.win_rate}% WR | {sym.profit_factor} PF</div>
+                      </div>
+                      <span className="text-green" style={{ fontWeight: 700 }}>+${sym.net_profit.toFixed(2)}</span>
+                    </div>
+                  ))}
                 </div>
-                <div style={{ fontSize: "0.78rem", color: "#9ca3af" }}>
-                  {sym.trades} trades ? {sym.win_rate}% WR ? {sym.profit_factor} PF
+              )}
+            </div>
+            <div className="card">
+              <div className="section-title"><span style={{ color: "#f87171" }}>Worst 5 Performers</span></div>
+              {worst5.length === 0 ? <p style={{ color: "#9ca3af", fontSize: "0.85rem" }}>No losing symbols in this period.</p> : (
+                <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
+                  {worst5.map((sym) => (
+                    <div key={sym.symbol} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", background: "#0b1120", border: "1px solid #1f2937", borderRadius: "0.45rem", padding: "0.55rem 0.75rem" }}>
+                      <div>
+                        <strong>{sym.symbol}</strong>
+                        <div style={{ fontSize: "0.75rem", color: "#9ca3af" }}>{sym.trades} trades | {sym.win_rate}% WR | {sym.profit_factor} PF</div>
+                      </div>
+                      <span className="text-red" style={{ fontWeight: 700 }}>${sym.net_profit.toFixed(2)}</span>
+                    </div>
+                  ))}
                 </div>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}      {audit && (        <section className="card ai-panel" style={{ marginBottom: '1.5rem' }}>          <div className="section-title">            <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>              <ShieldAlert size={18} color="#a78bfa" />              AI Risk &amp; Strategy Audit â€” Risk Level: <strong>{audit.risk_rating}</strong>            </span>            <span className="badge">{audit.mode}</span>          </div>          <p style={{ color: '#e5e7eb', fontSize: '0.95rem' }}>{audit.summary}</p>          <ul className="ai-list">            {audit.recommendations?.map((rec, idx) => (              <li key={idx}>{rec}</li>            ))}          </ul>        </section>      )}      <div className="main-grid">        <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>          <div className="card">            <div className="section-title">              <span>1. Add Trading Account</span>              <PlusCircle size={16} color="#9ca3af" />            </div>            <form onSubmit={handleCreateAccount} className="form-grid">              <input                placeholder="Account Name (e.g., Velvet Live)"                value={accForm.name}                onChange={(e) => setAccForm({ ...accForm, name: e.target.value })}                required              />              <input                placeholder="Broker (e.g., IC Markets)"                value={accForm.broker}                onChange={(e) => setAccForm({ ...accForm, broker: e.target.value })}                required              />              <input                type="number"                placeholder="Initial Balance ($)"                value={accForm.initial_balance}                onChange={(e) => setAccForm({ ...accForm, initial_balance: e.target.value })}                className="form-full"              />              <button type="submit" className="form-full">Create Account</button>            </form>          </div>          <div className="card">            <div className="section-title">              <span>2. Log Closed Trade</span>              <TrendingUp size={16} color="#9ca3af" />            </div>            <form onSubmit={handleLogTrade} className="form-grid">              <input                placeholder="Symbol (EURUSD)"                value={tradeForm.symbol}                onChange={(e) => setTradeForm({ ...tradeForm, symbol: e.target.value })}                required              />              <select                value={tradeForm.direction}                onChange={(e) => setTradeForm({ ...tradeForm, direction: e.target.value })}              >                <option value="BUY">BUY</option>                <option value="SELL">SELL</option>              </select>              <input                type="number"                step="0.01"                placeholder="Lot Size"                value={tradeForm.lot_size}                onChange={(e) => setTradeForm({ ...tradeForm, lot_size: e.target.value })}              />              <input                type="number"                step="0.01"                placeholder="Net Profit ($)"                value={tradeForm.profit}                onChange={(e) => setTradeForm({ ...tradeForm, profit: e.target.value })}                required              />              <input                type="number"                step="0.0001"                placeholder="Entry Price"                value={tradeForm.entry_price}                onChange={(e) => setTradeForm({ ...tradeForm, entry_price: e.target.value })}              />              <input                type="number"                step="0.0001"                placeholder="Exit Price"                value={tradeForm.exit_price}                onChange={(e) => setTradeForm({ ...tradeForm, exit_price: e.target.value })}              />              <button type="submit" className="form-full" disabled={!selectedId}>                Record Trade</button>
+              )}
+            </div>
+          </section>
+        );
+      })()}      {audit && (        <section className="card ai-panel" style={{ marginBottom: '1.5rem' }}>          <div className="section-title">            <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>              <ShieldAlert size={18} color="#a78bfa" />              AI Risk &amp; Strategy Audit â€” Risk Level: <strong>{audit.risk_rating}</strong>            </span>            <span className="badge">{audit.mode}</span>          </div>          <p style={{ color: '#e5e7eb', fontSize: '0.95rem' }}>{audit.summary}</p>          <ul className="ai-list">            {audit.recommendations?.map((rec, idx) => (              <li key={idx}>{rec}</li>            ))}          </ul>        </section>      )}      <div className="main-grid">        <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>          <div className="card">            <div className="section-title">              <span>1. Add Trading Account</span>              <PlusCircle size={16} color="#9ca3af" />            </div>            <form onSubmit={handleCreateAccount} className="form-grid">              <input                placeholder="Account Name (e.g., Velvet Live)"                value={accForm.name}                onChange={(e) => setAccForm({ ...accForm, name: e.target.value })}                required              />              <input                placeholder="Broker (e.g., IC Markets)"                value={accForm.broker}                onChange={(e) => setAccForm({ ...accForm, broker: e.target.value })}                required              />              <input                type="number"                placeholder="Initial Balance ($)"                value={accForm.initial_balance}                onChange={(e) => setAccForm({ ...accForm, initial_balance: e.target.value })}                className="form-full"              />              <button type="submit" className="form-full">Create Account</button>            </form>          </div>          <div className="card">            <div className="section-title">              <span>2. Log Closed Trade</span>              <TrendingUp size={16} color="#9ca3af" />            </div>            <form onSubmit={handleLogTrade} className="form-grid">              <input                placeholder="Symbol (EURUSD)"                value={tradeForm.symbol}                onChange={(e) => setTradeForm({ ...tradeForm, symbol: e.target.value })}                required              />              <select                value={tradeForm.direction}                onChange={(e) => setTradeForm({ ...tradeForm, direction: e.target.value })}              >                <option value="BUY">BUY</option>                <option value="SELL">SELL</option>              </select>              <input                type="number"                step="0.01"                placeholder="Lot Size"                value={tradeForm.lot_size}                onChange={(e) => setTradeForm({ ...tradeForm, lot_size: e.target.value })}              />              <input                type="number"                step="0.01"                placeholder="Net Profit ($)"                value={tradeForm.profit}                onChange={(e) => setTradeForm({ ...tradeForm, profit: e.target.value })}                required              />              <input                type="number"                step="0.0001"                placeholder="Entry Price"                value={tradeForm.entry_price}                onChange={(e) => setTradeForm({ ...tradeForm, entry_price: e.target.value })}              />              <input                type="number"                step="0.0001"                placeholder="Exit Price"                value={tradeForm.exit_price}                onChange={(e) => setTradeForm({ ...tradeForm, exit_price: e.target.value })}              />              <button type="submit" className="form-full" disabled={!selectedId}>                Record Trade</button>
             </form>
           </div>
           <div className="card">
