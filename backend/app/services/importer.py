@@ -1,5 +1,6 @@
 import csv, io, re
 from html.parser import HTMLParser
+from datetime import datetime, timezone
 from typing import List, Dict
 
 class _HTMLTableParser(HTMLParser):
@@ -31,6 +32,10 @@ class _HTMLTableParser(HTMLParser):
 def _clean_float(val: str) -> float:
     cleaned = re.sub(r"[^\d.\-]", "", val.replace(" ", ""))
     return float(cleaned) if cleaned and cleaned not in ("-", ".") else 0.0
+
+def _clean_date(val: str) -> str:
+    m = re.search(r"(\d{4})[.\-/](\d{2})[.\-/](\d{2})", val or "")
+    return f"{m.group(1)}-{m.group(2)}-{m.group(3)}" if m else datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
 def _decode_bytes(raw: bytes) -> str:
     if raw.startswith((b"\xff\xfe", b"\xfe\xff")) or b"\x00" in raw[:100]:
@@ -68,6 +73,7 @@ def parse_broker_report(filename: str, content_bytes: bytes) -> List[Dict]:
                     symbol = re.sub(r"[^A-Za-z0-9._-]", "", row[side_idx - 1]).upper()
                     lot_size = _clean_float(row[side_idx + 2])
                     entry_price = _clean_float(row[side_idx + 3])
+                    closed_at = _clean_date(row[side_idx + 6])
                     exit_price = _clean_float(row[side_idx + 7])
                     profit = _clean_float(row[-1])
                 # MT5 Positions without hidden cell:
@@ -75,6 +81,7 @@ def parse_broker_report(filename: str, content_bytes: bytes) -> List[Dict]:
                     symbol = re.sub(r"[^A-Za-z0-9._-]", "", row[side_idx - 1]).upper()
                     lot_size = _clean_float(row[side_idx + 1])
                     entry_price = _clean_float(row[side_idx + 2])
+                    closed_at = _clean_date(row[side_idx + 5])
                     exit_price = _clean_float(row[side_idx + 6])
                     profit = _clean_float(row[-1])
                 else:
@@ -82,6 +89,7 @@ def parse_broker_report(filename: str, content_bytes: bytes) -> List[Dict]:
                     lot_size = _clean_float(row[side_idx + 1])
                     symbol = re.sub(r"[^A-Za-z0-9._-]", "", row[side_idx + 2]).upper()
                     entry_price = _clean_float(row[side_idx + 3])
+                    closed_at = _clean_date(row[side_idx + 6])
                     exit_price = _clean_float(row[side_idx + 7])
                     profit = _clean_float(row[-1])
 
@@ -92,7 +100,8 @@ def parse_broker_report(filename: str, content_bytes: bytes) -> List[Dict]:
                         "lot_size": lot_size,
                         "entry_price": entry_price,
                         "exit_price": exit_price,
-                        "profit": profit
+                        "profit": profit,
+                        "closed_at": closed_at
                     })
             except Exception:
                 continue
@@ -113,6 +122,7 @@ def parse_broker_report(filename: str, content_bytes: bytes) -> List[Dict]:
             lot_size = _clean_float(row.get("volume") or row.get("lots") or row.get("lot_size") or row.get("size") or "0.01")
             entry_price = _clean_float(row.get("open price") or row.get("entry_price") or row.get("price") or "0")
             exit_price = _clean_float(row.get("close price") or row.get("exit_price") or "0")
+            closed_at = _clean_date(row.get("close time") or row.get("closed_at") or row.get("date") or "")
             profit = _clean_float(row.get("profit") or row.get("net profit") or row.get("pnl") or "0")
             parsed_trades.append({
                 "symbol": symbol,
@@ -120,7 +130,8 @@ def parse_broker_report(filename: str, content_bytes: bytes) -> List[Dict]:
                 "lot_size": lot_size if lot_size > 0 else 0.01,
                 "entry_price": entry_price,
                 "exit_price": exit_price,
-                "profit": profit
+                "profit": profit,
+                        "closed_at": closed_at
             })
         except Exception:
             continue
