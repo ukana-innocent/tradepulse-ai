@@ -188,10 +188,6 @@ const [tradeForm, setTradeForm] = useState({    symbol: 'EURUSD',    direction: 
 
           {customResult && (
             <div style={{ marginTop: "1rem", paddingTop: "1rem", borderTop: "1px solid #1f2937" }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.5rem" }}>
-                <span style={{ fontSize: "0.8rem", color: "#93c5fd" }}>Filter: <strong>{customResult.filter_applied}</strong> | Grouped by: <strong>{customResult.grouped_by}</strong></span>
-                <span className="badge">{customResult.mode}</span>
-              </div>
               <p style={{ color: "#e5e7eb", fontSize: "0.9rem", marginBottom: "0.9rem" }}>{customResult.answer}</p>
               <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
                 {customResult.results?.map((item) => {
