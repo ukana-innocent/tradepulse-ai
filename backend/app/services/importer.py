@@ -1,4 +1,4 @@
-﻿import csv, io, re
+import csv, io, re
 from html.parser import HTMLParser
 from typing import List, Dict
 
@@ -46,7 +46,7 @@ def parse_broker_report(filename: str, content_bytes: bytes) -> List[Dict]:
         parser = _HTMLTableParser()
         parser.feed(text)
         for row in parser.rows:
-            if len(row) < 10:
+            if len(row) < 12:
                 continue
             row_lower = [c.lower() for c in row]
             side = None
@@ -58,24 +58,33 @@ def parse_broker_report(filename: str, content_bytes: bytes) -> List[Dict]:
                     break
             if not side or side_idx < 1:
                 continue
-            # Skip MT5 'Orders' section rows (which contain '/' in volume like '0.2 / 0.2' or state like 'filled')
-            if any(s in row_lower for s in ("filled", "canceled", "placed")):
+            # Skip MT5 'Orders' section rows (e.g. '0.2 / 0.2' or 'filled')
+            if any("/" in c or c in ("filled", "canceled", "placed") for c in row_lower):
                 continue
             try:
-                # MT5 Positions layout: [..., Symbol (side_idx-1), Type (side_idx), Volume (+1), Entry (+2), SL (+3), TP (+4), CloseTime (+5), Exit (+6), ..., Profit (-1)]
-                if side_idx >= 3 and len(row) >= side_idx + 8 and "/" not in row[side_idx + 1]:
+                # MT5 Positions with hidden comment cell at side_idx+1:
+                # [Time, Ticket, Symbol(side_idx-1), Type(side_idx), '', Volume(+2), Entry(+3), SL(+4), TP(+5), CloseTime(+6), Exit(+7), Comm, Swap, Profit(-1)]
+                if side_idx >= 2 and row[side_idx + 1] == "" and len(row) >= side_idx + 9:
+                    symbol = re.sub(r"[^A-Za-z0-9._-]", "", row[side_idx - 1]).upper()
+                    lot_size = _clean_float(row[side_idx + 2])
+                    entry_price = _clean_float(row[side_idx + 3])
+                    exit_price = _clean_float(row[side_idx + 7])
+                    profit = _clean_float(row[-1])
+                # MT5 Positions without hidden cell:
+                elif side_idx >= 2 and len(row) >= side_idx + 8:
                     symbol = re.sub(r"[^A-Za-z0-9._-]", "", row[side_idx - 1]).upper()
                     lot_size = _clean_float(row[side_idx + 1])
                     entry_price = _clean_float(row[side_idx + 2])
                     exit_price = _clean_float(row[side_idx + 6])
                     profit = _clean_float(row[-1])
                 else:
-                    # Classic MT4 layout: [..., Type (side_idx), Volume (+1), Symbol (+2), Entry (+3), ..., Exit (+7), ..., Profit (-1)]
+                    # Classic MT4 layout
                     lot_size = _clean_float(row[side_idx + 1])
                     symbol = re.sub(r"[^A-Za-z0-9._-]", "", row[side_idx + 2]).upper()
                     entry_price = _clean_float(row[side_idx + 3])
                     exit_price = _clean_float(row[side_idx + 7])
                     profit = _clean_float(row[-1])
+
                 if symbol and lot_size > 0 and exit_price > 0:
                     parsed_trades.append({
                         "symbol": symbol,
