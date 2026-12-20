@@ -14,7 +14,7 @@ from app.services.importer import parse_broker_report
 Base.metadata.create_all(bind=engine)
 with engine.begin() as conn:
     try:
-        conn.execute(text("ALTER TABLE trades ADD COLUMN closed_at VARCHAR"))
+        conn.execute(text("ALTER TABLE trades ADD COLUMN IF NOT EXISTS closed_at VARCHAR"))
     except Exception:
         pass
 
