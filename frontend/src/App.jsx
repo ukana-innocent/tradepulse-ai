@@ -242,7 +242,13 @@ const [tradeForm, setTradeForm] = useState({    symbol: 'EURUSD',    direction: 
   }
 
   return (
-    <div className="app-container">      <header className="header">        <div className="brand">          <Activity size={28} color="#3b82f6" />          <h1>TradePulse AI</h1>          <span className="badge">Algorithmic Risk &amp; Journal</span>        </div>        <div className="account-controls">          <select value={selectedId} onChange={(e) => setSelectedId(e.target.value)}>            <option value="">Select Trading Account...</option>            {accounts.map((acc) => (              <option key={acc.id} value={acc.id}>                {acc.name} ({acc.broker})              </option>            ))}          </select>          <button className="btn-ai" onClick={handleRunAiAudit} disabled={!selectedId || loadingAudit}>            <BrainCircuit size={16} />            {loadingAudit ? 'Auditing...' : 'Run AI Strategy Audit'}          </button>        </div>      </header>      {error && <div className="error-banner">{error}</div>}
+    <div className="app-container">      <header className="header">        <div className="brand">          <Activity size={28} color="#3b82f6" />          <h1>TradePulse AI</h1>          <span className="badge">Algorithmic Risk &amp; Journal</span>        </div>        <div className="account-controls">          <select value={selectedId} onChange={(e) => setSelectedId(e.target.value)}>            <option value="">Select Trading Account...</option>            {accounts.map((acc) => (              <option key={acc.id} value={acc.id}>                {acc.name} ({acc.broker})              </option>            ))}          </select>          <button className="btn-ai" onClick={handleRunAiAudit} disabled={!selectedId || loadingAudit}>            <BrainCircuit size={16} />            {loadingAudit ? 'Auditing...' : 'Run AI Strategy Audit'}          </button>
+          <span style={{ fontSize: "0.82rem", color: "#9ca3af", whiteSpace: "nowrap" }}>{currentUser?.full_name}</span>
+          <button type="button" onClick={handleLogout} style={{ background: "#374151", color: "#f9fafb", padding: "0.5rem 0.85rem", fontSize: "0.82rem", whiteSpace: "nowrap" }}>
+            Sign Out
+          </button>
+        </div>
+      </header>      {error && <div className="error-banner">{error}</div>}
       {statusMsg && <div className="card" style={{ borderColor: "#10b981", color: "#6ee7b7", marginBottom: "1rem", padding: "0.75rem 1rem" }}>{statusMsg}</div>}      {selectedId && (
         <section className="card" style={{ marginBottom: "1.25rem", borderColor: "#3b82f6" }}>
           <div className="section-title" style={{ marginBottom: "0.5rem" }}>
