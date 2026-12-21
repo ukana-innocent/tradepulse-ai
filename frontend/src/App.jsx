@@ -31,40 +31,6 @@ function EquityCurveChart({ curve, initialBalance }) {
 
   const yTicks = [maxVal, (maxVal + minVal) / 2, minVal];
 
-  if (!token) {
-    return (
-      <div className="app-container" style={{ maxWidth: "460px", marginTop: "4rem" }}>
-        <div className="card">
-          <div className="brand" style={{ justifyContent: "center", marginBottom: "1rem" }}>
-            <Activity size={30} color="#3b82f6" />
-            <h1>TradePulse AI</h1>
-          </div>
-          <p style={{ textAlign: "center", color: "#9ca3af", fontSize: "0.88rem", marginBottom: "1.25rem" }}>
-            {authMode === "login" ? "Sign in to access your private trading workspace" : "Create your free algorithmic journal account"}
-          </p>
-          {error && <div className="error-banner">{error}</div>}
-          <form onSubmit={handleAuthSubmit} style={{ display: "flex", flexDirection: "column", gap: "0.85rem" }}>
-            {authMode === "register" && (
-              <input placeholder="Full Name (e.g., Ukana Innocent)" value={authForm.full_name} onChange={(e) => setAuthForm({ ...authForm, full_name: e.target.value })} required />
-            )}
-            <input type="email" placeholder="Email Address" value={authForm.email} onChange={(e) => setAuthForm({ ...authForm, email: e.target.value })} required />
-            <input type="password" placeholder="Password (min 6 characters)" value={authForm.password} onChange={(e) => setAuthForm({ ...authForm, password: e.target.value })} required />
-            <button type="submit" disabled={authLoading}>
-              {authLoading ? "Please wait..." : (authMode === "login" ? "Sign In" : "Create Workspace")}
-            </button>
-          </form>
-          <div style={{ textAlign: "center", marginTop: "1rem", fontSize: "0.85rem", color: "#9ca3af" }}>
-            {authMode === "login" ? (
-              <span>New to TradePulse AI? <button type="button" onClick={() => { setAuthMode("register"); setError(""); }} style={{ background: "transparent", color: "#60a5fa", padding: 0, textDecoration: "underline" }}>Create an account</button></span>
-            ) : (
-              <span>Already have an account? <button type="button" onClick={() => { setAuthMode("login"); setError(""); }} style={{ background: "transparent", color: "#60a5fa", padding: 0, textDecoration: "underline" }}>Sign in</button></span>
-            )}
-          </div>
-        </div>
-      </div>
-    );
-  }
-
   return (
     <div className="card" style={{ marginBottom: "1.5rem" }}>
       <div className="section-title" style={{ marginBottom: "0.5rem" }}>
