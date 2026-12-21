@@ -213,7 +213,36 @@ const [tradeForm, setTradeForm] = useState({    symbol: 'EURUSD',    direction: 
 
   const handleRunAiAudit = async () => {    if (!selectedId) return;
       setLoadingAudit(true);    try {      const res = await authFetch(`${API_BASE}/api/v1/accounts/${selectedId}/ai-audit${buildQuery()}`, { method: 'POST' });
-      setAudit(await res.json());    } finally {      setLoadingAudit(false);    }  };  return (    <div className="app-container">      <header className="header">        <div className="brand">          <Activity size={28} color="#3b82f6" />          <h1>TradePulse AI</h1>          <span className="badge">Algorithmic Risk &amp; Journal</span>        </div>        <div className="account-controls">          <select value={selectedId} onChange={(e) => setSelectedId(e.target.value)}>            <option value="">Select Trading Account...</option>            {accounts.map((acc) => (              <option key={acc.id} value={acc.id}>                {acc.name} ({acc.broker})              </option>            ))}          </select>          <button className="btn-ai" onClick={handleRunAiAudit} disabled={!selectedId || loadingAudit}>            <BrainCircuit size={16} />            {loadingAudit ? 'Auditing...' : 'Run AI Strategy Audit'}          </button>        </div>      </header>      {error && <div className="error-banner">{error}</div>}
+      setAudit(await res.json());    } finally {      setLoadingAudit(false);    }  };    if (!token) {
+    return (
+      <div className="app-container" style={{ maxWidth: "460px", marginTop: "4rem" }}>
+        <div className="card">
+          <div className="brand" style={{ justifyContent: "center", marginBottom: "1rem" }}>
+            <Activity size={30} color="#3b82f6" />
+            <h1>TradePulse AI</h1>
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.5rem", marginBottom: "1.25rem" }}>
+            <button type="button" onClick={() => { setAuthMode("login"); setError(""); }} style={{ background: authMode === "login" ? "#3b82f6" : "#1f2937" }}>Sign In</button>
+            <button type="button" onClick={() => { setAuthMode("register"); setError(""); }} style={{ background: authMode === "register" ? "#3b82f6" : "#1f2937" }}>Create Account</button>
+          </div>
+          {error && <div className="error-banner">{error}</div>}
+          <form onSubmit={handleAuthSubmit} style={{ display: "flex", flexDirection: "column", gap: "0.85rem" }}>
+            {authMode === "register" && (
+              <input placeholder="Full Name (e.g., Ukana Innocent)" value={authForm.full_name} onChange={(e) => setAuthForm({ ...authForm, full_name: e.target.value })} required />
+            )}
+            <input type="email" placeholder="Email Address" value={authForm.email} onChange={(e) => setAuthForm({ ...authForm, email: e.target.value })} required />
+            <input type="password" placeholder="Password (min 6 characters)" value={authForm.password} onChange={(e) => setAuthForm({ ...authForm, password: e.target.value })} required />
+            <button type="submit" disabled={authLoading}>
+              {authLoading ? "Please wait..." : (authMode === "login" ? "Sign In" : "Create Free Account")}
+            </button>
+          </form>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="app-container">      <header className="header">        <div className="brand">          <Activity size={28} color="#3b82f6" />          <h1>TradePulse AI</h1>          <span className="badge">Algorithmic Risk &amp; Journal</span>        </div>        <div className="account-controls">          <select value={selectedId} onChange={(e) => setSelectedId(e.target.value)}>            <option value="">Select Trading Account...</option>            {accounts.map((acc) => (              <option key={acc.id} value={acc.id}>                {acc.name} ({acc.broker})              </option>            ))}          </select>          <button className="btn-ai" onClick={handleRunAiAudit} disabled={!selectedId || loadingAudit}>            <BrainCircuit size={16} />            {loadingAudit ? 'Auditing...' : 'Run AI Strategy Audit'}          </button>        </div>      </header>      {error && <div className="error-banner">{error}</div>}
       {statusMsg && <div className="card" style={{ borderColor: "#10b981", color: "#6ee7b7", marginBottom: "1rem", padding: "0.75rem 1rem" }}>{statusMsg}</div>}      {selectedId && (
         <section className="card" style={{ marginBottom: "1.25rem", borderColor: "#3b82f6" }}>
           <div className="section-title" style={{ marginBottom: "0.5rem" }}>
