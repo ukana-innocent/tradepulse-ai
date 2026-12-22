@@ -1,4 +1,5 @@
-﻿from fastapi.testclient import TestClient
+import uuid
+from fastapi.testclient import TestClient
 from app.main import app
 
 client = TestClient(app)
@@ -9,11 +10,12 @@ def test_health_check():
     assert res.json()["status"] == "healthy"
 
 def test_multi_user_workspace_and_analytics():
-    u1 = client.post("/api/v1/auth/register", json={"full_name": "Trader One", "email": "t1@example.com", "password": "secret123"})
+    uid = uuid.uuid4().hex[:8]
+    u1 = client.post("/api/v1/auth/register", json={"full_name": "Trader One", "email": f"t1_{uid}@example.com", "password": "secret123"})
     assert u1.status_code == 201
     h1 = {"Authorization": f"Bearer {u1.json()['access_token']}"}
 
-    u2 = client.post("/api/v1/auth/register", json={"full_name": "Trader Two", "email": "t2@example.com", "password": "secret123"})
+    u2 = client.post("/api/v1/auth/register", json={"full_name": "Trader Two", "email": f"t2_{uid}@example.com", "password": "secret123"})
     assert u2.status_code == 201
     h2 = {"Authorization": f"Bearer {u2.json()['access_token']}"}
 
